@@ -86,3 +86,15 @@ option('tests',
   value: 'auto',
   description: 'Build tests'
 )
+
+option('stealth_memfd_name',
+  type: 'string',
+  value: 'jit-cache',
+  description: 'memfd name in /proc/self/maps'
+)
+
+option('stealth_thread_js',
+  type: 'string',
+  value: 'gum-js-loop',
+  description: 'GumJS thread name'
+)

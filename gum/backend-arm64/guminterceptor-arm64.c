@@ -26,6 +26,7 @@
 #endif
 
 #define GUM_INTERCEPTOR_FULL_REDIRECT_SIZE 16
+#define GUM_INTERCEPTOR_MOVW_REDIRECT_SIZE 20
 
 #define GUM_ARM64_LOGICAL_PAGE_SIZE 4096
 
@@ -68,6 +69,9 @@ static void gum_interceptor_backend_destroy_thunks (
 static void gum_emit_thunks (gpointer mem, GumInterceptorBackend * self);
 static void gum_emit_enter_thunk (GumArm64Writer * aw);
 static void gum_emit_leave_thunk (GumArm64Writer * aw);
+
+static void gum_emit_mov_x16_address (GumArm64Writer * cw,
+    GumAddress address);
 
 static void gum_emit_prolog (GumArm64Writer * aw);
 static void gum_emit_epilog (GumArm64Writer * aw);
@@ -700,8 +704,22 @@ gum_interceptor_backend_prepare_trampoline (GumInterceptorBackend * self,
         self->allocator, &spec, alignment);
     if (ctx->trampoline_slice == NULL)
     {
-      ctx->trampoline_slice = gum_code_allocator_alloc_slice (self->allocator);
-      *need_deflector = TRUE;
+      if (data->redirect_code_size == 8 &&
+          gum_arm64_relocator_can_relocate (function_address,
+            GUM_INTERCEPTOR_MOVW_REDIRECT_SIZE, GUM_SCENARIO_ONLINE,
+            &redirect_limit, &data->scratch_reg) &&
+          redirect_limit >= GUM_INTERCEPTOR_MOVW_REDIRECT_SIZE)
+      {
+        data->redirect_code_size = GUM_INTERCEPTOR_MOVW_REDIRECT_SIZE;
+        ctx->trampoline_slice =
+            gum_code_allocator_alloc_slice (self->allocator);
+      }
+      else
+      {
+        ctx->trampoline_slice =
+            gum_code_allocator_alloc_slice (self->allocator);
+        *need_deflector = TRUE;
+      }
     }
   }
 
@@ -780,7 +798,7 @@ _gum_interceptor_backend_create_trampoline (GumInterceptorBackend * self,
   if (ctx->type != GUM_INTERCEPTOR_TYPE_FAST)
   {
     gum_arm64_writer_put_ldr_reg_address (aw, ARM64_REG_X17, GUM_ADDRESS (ctx));
-    gum_arm64_writer_put_ldr_reg_address (aw, ARM64_REG_X16,
+    gum_emit_mov_x16_address (aw,
         GUM_ADDRESS (gum_sign_code_pointer (self->enter_thunk)));
     gum_arm64_writer_put_br_reg (aw, ARM64_REG_X16);
 
@@ -788,7 +806,7 @@ _gum_interceptor_backend_create_trampoline (GumInterceptorBackend * self,
         (guint8 *) ctx->trampoline_slice->pc + gum_arm64_writer_offset (aw);
 
     gum_arm64_writer_put_ldr_reg_address (aw, ARM64_REG_X17, GUM_ADDRESS (ctx));
-    gum_arm64_writer_put_ldr_reg_address (aw, ARM64_REG_X16,
+    gum_emit_mov_x16_address (aw,
         GUM_ADDRESS (gum_sign_code_pointer (self->leave_thunk)));
     gum_arm64_writer_put_br_reg (aw, ARM64_REG_X16);
 
@@ -907,8 +925,8 @@ _gum_interceptor_backend_create_trampoline (GumInterceptorBackend * self,
 
     resume_at = gum_sign_code_address (
         GUM_ADDRESS (function_address) + reloc_bytes);
-    gum_arm64_writer_put_ldr_reg_address (aw, data->scratch_reg, resume_at);
-    gum_arm64_writer_put_br_reg (aw, data->scratch_reg);
+    gum_emit_mov_x16_address (aw, resume_at);
+    gum_arm64_writer_put_br_reg (aw, ARM64_REG_X16);
   }
 
   gum_arm64_writer_flush (aw);
@@ -1005,6 +1023,10 @@ _gum_interceptor_backend_activate_trampoline (GumInterceptorBackend * self,
       case GUM_INTERCEPTOR_FULL_REDIRECT_SIZE:
         gum_arm64_writer_put_ldr_reg_address (aw, data->scratch_reg, on_enter);
         gum_arm64_writer_put_br_reg (aw, data->scratch_reg);
+        break;
+      case GUM_INTERCEPTOR_MOVW_REDIRECT_SIZE:
+        gum_emit_mov_x16_address (aw, on_enter);
+        gum_arm64_writer_put_br_reg_no_auth (aw, ARM64_REG_X16);
         break;
       default:
         g_assert_not_reached ();
@@ -1116,6 +1138,20 @@ _gum_interceptor_backend_detect_hook_size (gconstpointer code,
   }
 
   return 0;
+}
+
+static void
+gum_emit_mov_x16_address (GumArm64Writer * cw,
+                          GumAddress address)
+{
+  gum_arm64_writer_put_movz_reg_imm (cw, ARM64_REG_X16,
+      (guint16) (address & 0xffff), 0);
+  gum_arm64_writer_put_movk_reg_imm (cw, ARM64_REG_X16,
+      (guint16) ((address >> 16) & 0xffff), 16);
+  gum_arm64_writer_put_movk_reg_imm (cw, ARM64_REG_X16,
+      (guint16) ((address >> 32) & 0xffff), 32);
+  gum_arm64_writer_put_movk_reg_imm (cw, ARM64_REG_X16,
+      (guint16) ((address >> 48) & 0xffff), 48);
 }
 
 static void

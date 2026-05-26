@@ -134,6 +134,8 @@ extra_gir_args_private = []
 cdata = configuration_data()
 
 cdata.set_quoted('FRIDA_VERSION', frida_version)
+cdata.set_quoted('GUM_STEALTH_MEMFD_NAME', get_option('stealth_memfd_name'))
+cdata.set_quoted('GUM_STEALTH_THREAD_JS', get_option('stealth_thread_js'))
 
 static = get_option('default_library') == 'static'
 if static

@@ -13,6 +13,27 @@
 #include <unistd.h>
 #include <sys/mman.h>
 
+#ifdef HAVE_LINUX
+# include <sys/syscall.h>
+# ifndef __NR_memfd_create
+#  if defined (__x86_64__)
+#   define __NR_memfd_create 319
+#  elif defined (__i386__)
+#   define __NR_memfd_create 356
+#  elif defined (__aarch64__)
+#   define __NR_memfd_create 279
+#  elif defined (__arm__)
+#   define __NR_memfd_create 385
+#  endif
+# endif
+# ifndef MFD_CLOEXEC
+#  define MFD_CLOEXEC 0x0001U
+# endif
+# ifndef MAP_FIXED_NOREPLACE
+#  define MAP_FIXED_NOREPLACE 0x100000
+# endif
+#endif
+
 typedef struct _GumAllocNearContext GumAllocNearContext;
 typedef struct _GumEnumerateFreeRangesContext GumEnumerateFreeRangesContext;
 
@@ -279,6 +300,33 @@ gum_allocate_page_aligned (gpointer address,
       GPOINTER_TO_SIZE (address) + size < G_MAXUINT32)
   {
     region_flags |= MAP_32BIT;
+  }
+#endif
+
+#ifdef HAVE_LINUX
+  if ((prot & PROT_EXEC) != 0)
+  {
+    int memfd = syscall (__NR_memfd_create, GUM_STEALTH_MEMFD_NAME,
+        MFD_CLOEXEC);
+    if (memfd >= 0)
+    {
+      if (ftruncate (memfd, size) == 0)
+      {
+        gint memfd_flags = MAP_SHARED | extra_flags | region_flags;
+        if (address != NULL)
+          memfd_flags |= MAP_FIXED_NOREPLACE;
+        result = mmap (address, size, prot, memfd_flags, memfd, 0);
+        if (result == MAP_FAILED && address != NULL)
+          result = mmap (NULL, size, prot, MAP_SHARED | extra_flags, memfd, 0);
+      }
+      else
+      {
+        result = MAP_FAILED;
+      }
+      close (memfd);
+      if (result != MAP_FAILED)
+        return result;
+    }
   }
 #endif
 

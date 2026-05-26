@@ -231,6 +231,11 @@ GUM_API gboolean gum_arm64_writer_put_cmp_reg_reg (GumArm64Writer * self,
 GUM_API gboolean gum_arm64_writer_put_xpaci_reg (GumArm64Writer * self,
     arm64_reg reg);
 
+GUM_API gboolean gum_arm64_writer_put_movz_reg_imm (GumArm64Writer * self,
+    arm64_reg dst_reg, guint16 imm, guint8 shift);
+GUM_API gboolean gum_arm64_writer_put_movk_reg_imm (GumArm64Writer * self,
+    arm64_reg dst_reg, guint16 imm, guint8 shift);
+
 GUM_API void gum_arm64_writer_put_nop (GumArm64Writer * self);
 GUM_API void gum_arm64_writer_put_brk_imm (GumArm64Writer * self, guint16 imm);
 GUM_API gboolean gum_arm64_writer_put_mrs (GumArm64Writer * self,
